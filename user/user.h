@@ -1,4 +1,6 @@
 struct stat;
+struct inode;
+
 
 // system calls
 int fork(void);
@@ -22,6 +24,8 @@ int getpid(void);
 char* sbrk(int);
 int sleep(int);
 int uptime(void);
+int softlink(const char*, const char*);
+int statx(const char *path, int follow, struct stat *st);
 
 // ulib.c
 int stat(const char*, struct stat*);

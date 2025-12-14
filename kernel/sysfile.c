@@ -169,6 +169,59 @@ bad:
   return -1;
 }
 
+// Create the path new as a softlink to the same inode as old.
+uint64
+sys_softlink(void) 
+{
+  char name[DIRSIZ], new[MAXPATH], old[MAXPATH];
+  struct inode *dp, *ip;
+
+  if(argstr(0, old, MAXPATH) < 0 || argstr(1, new, MAXPATH) < 0)
+    return -1;
+
+  begin_op();
+  
+  if((dp = nameiparent(new, name)) == 0) {
+    end_op();
+    return -1;  
+  }
+  
+  // 分配新inode(类型为T_SLINK）
+  ilock(dp);
+  if((ip = ialloc(dp->dev, T_SLINK)) == 0) {
+    iunlockput(dp);  
+    end_op();
+    return -1; 
+  }
+  // 初始化inode
+  ilock(ip);          
+  ip->type = T_SLINK;  
+  ip->nlink = 1;      
+  memmove(ip->softlink_target, old, MAXPATH - 1);  
+  ip->softlink_target[MAXPATH - 1] = '\0';   
+  ip->size = strlen(old);   
+  iupdate(ip);        
+  iunlock(ip);
+  
+  if(dirlink(dp, name, ip->inum) < 0) {
+    goto bad;
+  }
+  
+  iunlockput(dp);          
+  
+  end_op();
+  return 0;
+
+bad:
+  ilock(ip);
+  ip->nlink = 0;
+  iupdate(ip);
+  iunlockput(ip);
+  iunlockput(dp); 
+  end_op();
+  return -1;
+}
+
 // Is the directory dp empty except for "." and ".." ?
 static int
 isdirempty(struct inode *dp)
@@ -359,7 +412,12 @@ sys_open(void)
   f->ip = ip;
   f->readable = !(omode & O_WRONLY);
   f->writable = (omode & O_WRONLY) || (omode & O_RDWR);
-
+  
+  // O_APPEND标志（仅对普通文件生效）
+  if((omode & O_APPEND) && ip->type == T_FILE){
+    f->off = ip->size;  // 将读写指针设为文件大小（即末尾）
+  }
+  
   if((omode & O_TRUNC) && ip->type == T_FILE){
     itrunc(ip);
   }
@@ -501,5 +559,50 @@ sys_pipe(void)
     fileclose(wf);
     return -1;
   }
+  return 0;
+}
+
+uint64
+sys_statx(void)
+{
+  uint64 path_addr;
+  uint64 st_addr;
+  int follow;
+  
+  char path[MAXPATH] = {0};  
+  struct stat st;
+  struct proc *p = myproc();
+  // 解析参数
+  argaddr(0, &path_addr);  
+  argint(1, &follow);
+  argaddr(2, &st_addr);
+  int argstr_ret = argstr(0, path, MAXPATH-1);
+  if (argstr_ret < 0 || strlen(path) == 0) {
+    return -1;
+  }
+
+  struct inode *ip;
+  begin_op();
+  if (follow) {
+    ip = namei(path);
+  } else {
+    char name[DIRSIZ];
+    ip = namex2(path, 0, name);
+  }
+  
+  ilock(ip);
+  st.dev = ip->dev;
+  st.ino = ip->inum;
+  st.type = ip->type;
+  st.nlink = ip->nlink;
+  st.size = ip->size;
+  iunlockput(ip);
+  end_op();
+
+  int copyout_ret = copyout(p->pagetable, st_addr, (char *)&st, sizeof(st));
+  if (copyout_ret < 0) {
+    return -1;
+  }
+
   return 0;
 }

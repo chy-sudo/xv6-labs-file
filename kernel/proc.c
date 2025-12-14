@@ -693,3 +693,29 @@ procdump(void)
     printf("\n");
   }
 }
+
+// 替换 kernel/proc.c 中的 showstack 函数
+void
+showstack()
+{
+  uint64 *sp = (uint64*)r_sp();  // 获取当前内核栈指针
+  struct proc *p = myproc();
+
+  if(p == 0) {
+    printf("  showstack: 无当前进程\n");
+    return;
+  }
+
+  printf("  当前进程 kstack 地址范围: 0x%lx ~ 0x%lx\n", 
+         (uint64)p->kstack, (uint64)p->kstack + 4096);  // 假设栈大小 4096（xv6 标准）
+  printf("  当前栈指针 sp: 0x%lx\n", (uint64)sp);
+  printf("  内核栈内容（从 sp 往上，最多打印 32 个栈帧，避免溢出）:\n");
+
+  // 限制打印 32 个栈元素（足够看到调用链），且不超出内核栈范围
+  int count = 0;
+  while(sp >= (uint64*)p->kstack && sp < (uint64*)p->kstack + 4096 && count < 32) {
+    printf("    0x%lx: 0x%lx\n", (uint64)sp, *sp);
+    sp++;
+    count++;
+  }
+}

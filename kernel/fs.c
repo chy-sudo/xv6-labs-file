@@ -664,6 +664,60 @@ namex(char *path, int nameiparent, char *name)
       iunlockput(ip);
       return 0;
     }
+    
+    if(nameiparent && *path == '\0'){
+      // Stop one level early.
+      iunlock(ip);
+      return ip;
+    }
+    if((next = dirlookup(ip, name, 0)) == 0){
+      iunlockput(ip);
+      return 0;
+    }
+    iunlockput(ip);
+    ip = next;
+  }
+  if(nameiparent){
+    iput(ip);
+    return 0;
+  }
+  
+  if(ip->type == T_SLINK){
+      char sl_target[MAXPATH];  
+      int len = 0;
+      ilock(ip);
+      while(len < MAXPATH - 1 && ip->softlink_target[len] != '\0') {
+        sl_target[len] = ip->softlink_target[len];
+        len++;
+      }
+      sl_target[len] = '\0';
+      
+      iunlockput(ip);
+      
+      if((ip = namex(sl_target, 0, name)) == 0){
+        return 0;
+      }
+  } 
+  
+  return ip;
+}
+
+struct inode*
+namex2(char *path, int nameiparent, char *name)
+{
+  struct inode *ip, *next;
+
+  if(*path == '/')
+    ip = iget(ROOTDEV, ROOTINO);
+  else
+    ip = idup(myproc()->cwd);
+
+  while((path = skipelem(path, name)) != 0){
+    ilock(ip);
+    if(ip->type != T_DIR){
+      iunlockput(ip);
+      return 0;
+    }
     if(nameiparent && *path == '\0'){
       // Stop one level early.
       iunlock(ip);

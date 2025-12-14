@@ -138,7 +138,8 @@ kerneltrap()
   uint64 sepc = r_sepc();
   uint64 sstatus = r_sstatus();
   uint64 scause = r_scause();
-  
+  struct proc *p = myproc();  // 获取当前进程
+
   if((sstatus & SSTATUS_SPP) == 0)
     panic("kerneltrap: not from supervisor mode");
   if(intr_get() != 0)
@@ -146,7 +147,17 @@ kerneltrap()
 
   if((which_dev = devintr()) == 0){
     // interrupt or trap from an unknown source
-    printf("scause=0x%lx sepc=0x%lx stval=0x%lx\n", scause, r_sepc(), r_stval());
+    printf("=====================================\n");
+    printf("kerneltrap: 内核崩溃调试信息\n");
+    printf("scause=0x%lx (异常原因)\n", scause);
+    printf("sepc=0x%lx (崩溃指令地址)\n", sepc);
+    printf("stval=0x%lx (触发异常的地址/值)\n", r_stval());
+    if(p != 0) {
+      printf("当前进程: pid=%d name=%s\n", p->pid, p->name);
+    }
+    printf("内核栈调用链（从崩溃点往上）:\n");
+    showstack();  // 关键：打印内核栈，显示函数调用顺序
+    printf("=====================================\n");
     panic("kerneltrap");
   }
 

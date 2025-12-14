@@ -7,6 +7,14 @@
 
 char buf[1024];
 int match(char*, char*);
+int ignore_case = 0;  // 标记大小写不敏感（0：敏感）
+
+char lower(char c) {
+  if (c >= 'A' && c <= 'Z') {
+    return c + ('a' - 'A');  
+  }
+  return c; 
+}
 
 void
 grep(char *pattern, int fd)
@@ -40,26 +48,44 @@ main(int argc, char *argv[])
   int fd, i;
   char *pattern;
 
-  if(argc <= 1){
-    fprintf(2, "usage: grep pattern [file ...]\n");
-    exit(1);
-  }
-  pattern = argv[1];
-
-  if(argc <= 2){
-    grep(pattern, 0);
-    exit(0);
-  }
-
-  for(i = 2; i < argc; i++){
-    if((fd = open(argv[i], O_RDONLY)) < 0){
-      printf("grep: cannot open %s\n", argv[i]);
+  if (argc >= 2 && argv[1][0] == '-' && argv[1][1] == 'i' && argv[1][2] == '\0') {
+    ignore_case = 1;  // 大小写不敏感
+    pattern = argv[2];  
+    if (argc == 2) {  
+      grep(pattern, 0);
+      exit(0);
+    } 
+    // 多文件
+    for (i = 3; i < argc; i++) {
+      if ((fd = open(argv[i], O_RDONLY)) < 0) {
+        printf("grep: cannot open %s\n", argv[i]);
+        exit(1);
+      }
+      grep(pattern, fd);
+      close(fd);
+    }
+  } else {
+    if(argc <= 1){
+      fprintf(2, "usage: grep pattern [file ...]\n");
       exit(1);
     }
-    grep(pattern, fd);
-    close(fd);
+    pattern = argv[1];
+
+    if(argc <= 2){
+      grep(pattern, 0);
+      exit(0);
+    }
+
+    for(i = 2; i < argc; i++){
+      if((fd = open(argv[i], O_RDONLY)) < 0){
+        printf("grep: cannot open %s\n", argv[i]);
+        exit(1);
+      }
+      grep(pattern, fd);
+      close(fd);
+    }
+    exit(0);
   }
-  exit(0);
 }
 
 // Regexp matcher from Kernighan & Pike,
@@ -72,12 +98,34 @@ int matchstar(int, char*, char*);
 int
 match(char *re, char *text)
 {
-  if(re[0] == '^')
-    return matchhere(re+1, text);
+  char re2[1024], text2[1024];
+  int i;
+  
+  for (i = 0; re[i] != '\0' && i < sizeof(re2)-1; i++) {
+    if (ignore_case == 1) { 
+      re2[i] = lower(re[i]);
+    } else {
+      re2[i] = re[i];
+    }
+  }
+  re2[i] = '\0';  
+
+  for (i = 0; text[i] != '\0' && i < sizeof(text2)-1; i++) {
+    if (ignore_case == 1) {
+      text2[i] = lower(text[i]);
+    } else {
+      text2[i] = text[i];
+    }
+  }
+  text2[i] = '\0';
+  
+  if(re2[0] == '^')
+    return matchhere(re2+1, text2);
+  char *t = text2;
   do{  // must look at empty string
-    if(matchhere(re, text))
+    if(matchhere(re2, t))
       return 1;
-  }while(*text++ != '\0');
+  }while(*t++ != '\0');
   return 0;
 }
 
